@@ -302,6 +302,23 @@ export const FileExplorer = memo(
     const renameInProgress =
       tree.renaming !== null || tree.pendingCreate !== null;
 
+    // When the inline rename input unmounts (Enter/Escape), focus falls to
+    // <body>; hand it back to the tree so arrow keys / Enter keep working.
+    // If the user blurred by clicking elsewhere, leave focus where it went.
+    const wasRenamingRef = useRef(false);
+    useEffect(() => {
+      const isRenaming = tree.renaming !== null;
+      if (wasRenamingRef.current && !isRenaming) {
+        requestAnimationFrame(() => {
+          const active = document.activeElement;
+          if (!active || active === document.body) {
+            containerRef.current?.focus({ preventScroll: true });
+          }
+        });
+      }
+      wasRenamingRef.current = isRenaming;
+    }, [tree.renaming]);
+
     const [menuTarget, setMenuTarget] = useState<{
       path: string;
       name: string;
@@ -571,6 +588,21 @@ export const FileExplorer = memo(
         requestAnimationFrame(() => scrollEntryIntoView(path));
       };
 
+      if (
+        e.key === "ArrowDown" &&
+        (IS_MAC ? e.metaKey : e.ctrlKey) &&
+        currentIdx >= 0
+      ) {
+        e.preventDefault();
+        const idx = entryIndexByPath.get(entryPaths[currentIdx]);
+        const row = idx === undefined ? undefined : rows[idx];
+        if (row?.kind === "entry") {
+          if (row.isDir) tree.toggle(row.path);
+          else onOpenFile(row.path);
+        }
+        return;
+      }
+
       switch (e.key) {
         case "ArrowDown":
           e.preventDefault();
@@ -610,7 +642,18 @@ export const FileExplorer = memo(
           }
           break;
         }
-        case "Enter": {
+        case "Enter":
+        case "F2": {
+          // VS Code-style: Enter (or F2) renames the selected file or folder.
+          if (currentIdx < 0 || selectedPaths.size > 1) return;
+          if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return;
+          e.preventDefault();
+          tree.beginRename(entryPaths[currentIdx]);
+          break;
+        }
+        case " ": {
+          // Space (and ⌘↓ / Ctrl+↓ below) opens a file or toggles a folder,
+          // since Enter now renames.
           if (currentIdx < 0) return;
           e.preventDefault();
           const path = entryPaths[currentIdx];
