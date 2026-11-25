@@ -749,6 +749,20 @@ export default function App() {
   const handleExplorerPathRenamed = useCallback(
     (from: string, to: string) => {
       for (const tab of tabsRef.current) {
+        if (tab.kind === "terminal") {
+          // A shell sitting inside the renamed folder keeps running there, but
+          // the path we have for it is gone. Point the panes (and so the
+          // explorer / status bar) at the new path now; the shell integration
+          // re-syncs the shell's own $PWD at its next prompt.
+          for (const leafId of leafIds(tab.paneTree)) {
+            const cwd = findLeafCwd(tab.paneTree, leafId);
+            const next = cwd ? renamedPath(cwd, from, to) : null;
+            if (next !== null) setLeafCwd(leafId, next);
+          }
+          const tabCwd = tab.cwd ? renamedPath(tab.cwd, from, to) : null;
+          if (tabCwd !== null) updateTab(tab.id, { cwd: tabCwd });
+          continue;
+        }
         if (!isFileTab(tab)) continue;
         const path = renamedPath(tab.path, from, to);
         if (path === null) continue;
@@ -759,7 +773,7 @@ export default function App() {
         });
       }
     },
-    [updateTab],
+    [updateTab, setLeafCwd],
   );
 
   const canReplaceExplorerPath = useCallback(

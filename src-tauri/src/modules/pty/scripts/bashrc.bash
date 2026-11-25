@@ -53,6 +53,15 @@ if [ -z "${__TERAX_HOOKS_LOADED-}" ]; then
 
   # Reports the prompt for the command status in $1; forks nothing.
   _terax_report() {
+    # The directory we're in was renamed or moved out from under us: $PWD
+    # still names the old path. Re-enter it by its real path so the prompt and
+    # the host follow the rename. bash's own `pwd -P` resolves the stale $PWD,
+    # so ask the external one (a fork only in this rare case).
+    if [[ ! "$PWD" -ef . ]]; then
+      local _terax_real
+      _terax_real="$(/bin/pwd -P 2>/dev/null)" &&
+        builtin cd -- "$_terax_real" 2>/dev/null
+    fi
     local _terax_cwd="$PWD" REPLY
     printf '\e]133;D;%s\e\\' "$1"
     case "$_terax_cwd" in

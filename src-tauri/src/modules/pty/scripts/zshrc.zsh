@@ -162,6 +162,14 @@ _terax_zshrc_setup() {
   _terax_report_cwd() {
     emulate -L zsh
     local REPLY
+    # The directory we're in was renamed or moved out from under us: $PWD
+    # still names the old path. Re-enter it by its real (physical) path so the
+    # prompt and the host follow the rename instead of a path that's gone.
+    if [[ ! "$PWD" -ef . ]]; then
+      local _terax_real
+      _terax_real="$(builtin pwd -P 2>/dev/null)" &&
+        builtin cd -q -- "$_terax_real" 2>/dev/null
+    fi
     if [[ "$PWD" == *[^a-zA-Z0-9/._~-]* ]]; then
       _terax_urlencode "$PWD"
     else

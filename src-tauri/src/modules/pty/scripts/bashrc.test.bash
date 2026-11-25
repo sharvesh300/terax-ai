@@ -57,6 +57,52 @@ reported="$(cwd_reports "$empty_home")"
 check "reports cwd after cd /etc" 1 "$(printf '%s\n' "$reported" | grep -c '^/etc$')"
 check "reports cwd after cd /usr" 1 "$(printf '%s\n' "$reported" | grep -c '^/usr$')"
 
+# Renaming the shell's directory from outside leaves $PWD on the old path; the
+# next prompt must report (and cd to) where the shell really is, even when a
+# new directory now sits at the old name.
+renamed_reports() {
+  HOME="$1" python3 - "$rcfile" "$2" <<'PY'
+import os, pty, re, select, sys, time
+
+root = os.path.realpath(sys.argv[2])
+os.mkdir(os.path.join(root, "old"))
+pid, fd = pty.fork()
+if pid == 0:
+    os.chdir(os.path.join(root, "old"))
+    os.environ["PWD"] = os.path.join(root, "old")
+    os.execvp("bash", ["bash", "--rcfile", sys.argv[1], "-i"])
+
+out = b""
+
+def drain(seconds):
+    global out
+    end = time.time() + seconds
+    while time.time() < end:
+        if select.select([fd], [], [], 0.2)[0]:
+            try:
+                out += os.read(fd, 65536)
+            except OSError:
+                return
+drain(2.0)
+os.rename(os.path.join(root, "old"), os.path.join(root, "new"))
+os.mkdir(os.path.join(root, "old"))
+out = b""
+for line in ("\n", "exit\n"):
+    os.write(fd, line.encode())
+    drain(1.0)
+
+text = out.decode("utf-8", "replace")
+for path in re.findall(r"\]7;file://[^/\x1b\x07]*([^\x1b\x07]*)", text):
+    print(path[len(root):] if path.startswith(root) else path)
+PY
+}
+
+rename_root="$(mktemp -d)"
+trap 'rm -rf "$empty_home" "$rename_root"' EXIT
+renamed="$(renamed_reports "$empty_home" "$rename_root")"
+check "follows its directory when it is renamed" 1 "$(printf '%s\n' "$renamed" | grep -c '^/new$')"
+check "never reports the stale path after a rename" 0 "$(printf '%s\n' "$renamed" | grep -c '^/old$')"
+
 # --- hook installation ------------------------------------------------------
 # Sources the rc file with a fake environment and runs a probe against it.
 # Stubbing ble.sh keeps this deterministic: a real ble.sh owns the line editor

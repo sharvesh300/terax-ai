@@ -210,6 +210,24 @@ s.run("printf 'RESULT:reply=%s:' \"$REPLY\"")
 check("prompt cwd encoding preserves the user REPLY", s.result("reply") == "user-value", s.result("reply"))
 s.close()
 
+# Renaming the shell's directory from outside leaves $PWD on the old path; the
+# next prompt must report (and cd to) where the shell really is, even when a
+# new directory now sits at the old name.
+s = Session({".zshrc": "PS1='PROMPT> '\n"})
+home = os.path.realpath(s.home)
+os.makedirs(os.path.join(home, "old"))
+s.run("cd \"$HOME/old\"")
+os.rename(os.path.join(home, "old"), os.path.join(home, "new"))
+os.makedirs(os.path.join(home, "old"))
+s.out = b""
+s.run("")
+s.run("printf 'RESULT:pwd=%s:' \"${PWD##*/}\"")
+reported = [a for kind, *rest in s.events() if kind == "osc" for n, a in [rest[:2]] if n == "7"]
+check("a renamed cwd is reported by its new path", any(a.endswith("/new") for a in reported), reported)
+check("a renamed cwd is never reported by its old path", not any(a.endswith("/old") for a in reported), reported)
+check("the shell's $PWD follows the rename", s.result("pwd") == "new", s.result("pwd"))
+s.close()
+
 # A prompt framework that rebuilds PS1 in a precmd running after ours, the way
 # powerlevel10k keeps its hook last, must still end up with a prompt end after
 # its prompt text on every prompt.
