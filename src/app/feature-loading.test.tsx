@@ -6,6 +6,7 @@ import { AiDiffStack } from "@/modules/editor/AiDiffStackLazy";
 import { GitDiffStack } from "@/modules/editor/GitDiffStackLazy";
 import { MarkdownStack } from "@/modules/markdown/MarkdownStackLazy";
 import { NotebookStack } from "@/modules/notebook/NotebookStackLazy";
+import { DocumentStack } from "@/modules/document/DocumentStackLazy";
 import { GitHistoryStack } from "@/modules/git-history/GitHistoryStackLazy";
 
 const loads = vi.hoisted(() => ({
@@ -14,6 +15,7 @@ const loads = vi.hoisted(() => ({
   git: vi.fn(),
   markdown: vi.fn(),
   notebook: vi.fn(),
+  document: vi.fn(),
   history: vi.fn(),
 }));
 vi.mock("@/modules/editor/EditorStack", () => {
@@ -36,6 +38,10 @@ vi.mock("@/modules/notebook/NotebookStack", () => {
   loads.notebook();
   return { NotebookStack: () => null };
 });
+vi.mock("@/modules/document/DocumentStack", () => {
+  loads.document();
+  return { DocumentStack: () => null };
+});
 vi.mock("@/modules/git-history/GitHistoryStack", () => {
   loads.history();
   return { GitHistoryStack: () => null };
@@ -47,6 +53,7 @@ const stacks = [
   GitDiffStack,
   MarkdownStack,
   NotebookStack,
+  DocumentStack,
   GitHistoryStack,
 ];
 function render(stack: (typeof stacks)[number], tabs: unknown[], activeId = 1) {
@@ -64,6 +71,7 @@ it("does not import unused features when rendering a terminal or cold restored t
     { id: 2, kind: "editor", cold: true },
     { id: 3, kind: "markdown", cold: true },
     { id: 7, kind: "notebook", cold: true },
+    { id: 8, kind: "document", cold: true },
     { id: 4, kind: "ai-diff" },
     { id: 5, kind: "git-diff" },
     { id: 6, kind: "git-history" },
@@ -80,6 +88,7 @@ it("loads each feature when its first live surface is needed", async () => {
     "git-commit-file",
     "markdown",
     "notebook",
+    "document",
     "git-history",
   ];
   stacks.forEach((stack, index) => {

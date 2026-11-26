@@ -16,6 +16,7 @@ export {
   type PreviewTab,
   type MarkdownTab,
   type NotebookTab,
+  type DocumentTab,
   type AiDiffTab,
   type GitDiffTab,
   type GitHistoryTab,

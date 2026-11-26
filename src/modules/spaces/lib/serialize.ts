@@ -7,6 +7,7 @@ import type {
   EditorTab,
   MarkdownTab,
   NotebookTab,
+  DocumentTab,
   PreviewTab,
   Tab,
   TerminalTab,
@@ -26,7 +27,8 @@ export type SerializedTab =
   | { kind: "editor"; path: string }
   | { kind: "preview"; url: string }
   | { kind: "markdown"; path: string }
-  | { kind: "notebook"; path: string };
+  | { kind: "notebook"; path: string }
+  | { kind: "document"; path: string };
 
 function basename(path: string): string {
   const parts = path.split(/[\\/]/).filter(Boolean);
@@ -64,6 +66,7 @@ export function isSerializableTab(tab: Tab): boolean {
     case "preview":
     case "markdown":
     case "notebook":
+    case "document":
       return true;
     default:
       return false;
@@ -88,6 +91,8 @@ function serializeTab(tab: Tab): SerializedTab | null {
       return { kind: "markdown", path: tab.path };
     case "notebook":
       return { kind: "notebook", path: tab.path };
+    case "document":
+      return { kind: "document", path: tab.path };
     default:
       return null;
   }
@@ -209,6 +214,16 @@ function hydrateTab(
         path: s.path,
         dirty: false,
       } satisfies NotebookTab;
+    case "document":
+      return {
+        id: allocId(),
+        kind: "document",
+        spaceId,
+        cold: true,
+        title: basename(s.path),
+        path: s.path,
+        dirty: false,
+      } satisfies DocumentTab;
     default:
       return null;
   }

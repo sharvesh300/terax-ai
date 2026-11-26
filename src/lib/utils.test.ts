@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isMarkdownPath, isNotebookPath } from "./utils";
+import { isDocumentPath, isMarkdownPath, isNotebookPath } from "./utils";
 
 describe("isMarkdownPath", () => {
   it("matches markdown extensions case-insensitively", () => {
@@ -27,5 +27,15 @@ describe("isNotebookPath", () => {
     expect(isNotebookPath("C:\\work\\Model.IPYNB")).toBe(true);
     expect(isNotebookPath("analysis.ipynb.bak")).toBe(false);
     expect(isNotebookPath("ipynb")).toBe(false);
+  });
+});
+
+describe("isDocumentPath", () => {
+  it("matches Word packages but not the legacy binary format", () => {
+    expect(isDocumentPath("/r/Report.DOCX")).toBe(true);
+    expect(isDocumentPath("letter.dotx")).toBe(true);
+    expect(isDocumentPath("macro.docm")).toBe(true);
+    expect(isDocumentPath("old.doc")).toBe(false);
+    expect(isDocumentPath("report.docx.bak")).toBe(false);
   });
 });

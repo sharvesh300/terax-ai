@@ -1,4 +1,4 @@
-import { isMarkdownPath, isNotebookPath } from "@/lib/utils";
+import { isDocumentPath, isMarkdownPath, isNotebookPath } from "@/lib/utils";
 import {
   type AgentInstanceCount,
   createAgentPanePlan,
@@ -88,24 +88,41 @@ export type NotebookTab = RenderedTabBase & {
   dirty: boolean;
 };
 
-/** Files that open in a rendered view and flip to the raw editor on demand. */
-export type RenderedTab = MarkdownTab | NotebookTab;
+/** A Word document in the document view. It has no raw text form. */
+export type DocumentTab = RenderedTabBase & {
+  kind: "document";
+  /** Unsaved edits in the document editor. */
+  dirty: boolean;
+};
+
+/** Files that open in a rendered view (markdown and notebooks also flip to
+ * the raw editor on demand). */
+export type RenderedTab = MarkdownTab | NotebookTab | DocumentTab;
 
 export function renderedKindFor(path: string): RenderedTab["kind"] | null {
   if (isMarkdownPath(path)) return "markdown";
   if (isNotebookPath(path)) return "notebook";
+  if (isDocumentPath(path)) return "document";
   return null;
 }
 
 /** Tabs holding edits not yet written to disk. */
 export function isDirtyTab(tab: Tab): boolean {
-  return (tab.kind === "editor" || tab.kind === "notebook") && tab.dirty;
+  return (
+    (tab.kind === "editor" ||
+      tab.kind === "notebook" ||
+      tab.kind === "document") &&
+    tab.dirty
+  );
 }
 
 /** Tabs that show a file from disk at `path`. */
 export function isFileTab(tab: Tab): tab is EditorTab | RenderedTab {
   return (
-    tab.kind === "editor" || tab.kind === "markdown" || tab.kind === "notebook"
+    tab.kind === "editor" ||
+    tab.kind === "markdown" ||
+    tab.kind === "notebook" ||
+    tab.kind === "document"
   );
 }
 
@@ -161,6 +178,7 @@ export type Tab =
   | PreviewTab
   | MarkdownTab
   | NotebookTab
+  | DocumentTab
   | AiDiffTab
   | GitDiffTab
   | GitHistoryTab
@@ -227,9 +245,9 @@ export function planRenderedTabOpen(
   const tabId = allocId();
   const title = basename(path);
   const tab: RenderedTab =
-    kind === "notebook"
-      ? { id: tabId, kind, spaceId, title, path, dirty: false }
-      : { id: tabId, kind, spaceId, title, path };
+    kind === "markdown"
+      ? { id: tabId, kind, spaceId, title, path }
+      : { id: tabId, kind, spaceId, title, path, dirty: false };
   return { tabs: [...tabs, tab], tabId };
 }
 
@@ -244,6 +262,8 @@ export function planDocumentView(t: Tab, mode: "rendered" | "raw"): Tab {
   if (kind === null) return t;
   // Unsaved notebook edits live in the notebook view, not in the file.
   if (mode === "raw" && t.kind === "notebook" && t.dirty) return t;
+  // A Word package has no text to edit.
+  if (mode === "raw" && kind === "document") return t;
   if (mode === "raw" && t.kind !== "editor") {
     return {
       id: t.id,
@@ -267,9 +287,9 @@ export function planDocumentView(t: Tab, mode: "rendered" | "raw"): Tab {
       path: t.path,
       overrideLanguage: t.overrideLanguage ?? null,
     };
-    return kind === "notebook"
-      ? { ...base, kind, dirty: false }
-      : { ...base, kind };
+    return kind === "markdown"
+      ? { ...base, kind }
+      : { ...base, kind, dirty: false };
   }
   return t;
 }
@@ -1289,7 +1309,7 @@ export function useTabs(initial?: Partial<TerminalTab>) {
               ...(patch.path !== undefined && { path: patch.path }),
             };
           }
-          if (x.kind === "notebook") {
+          if (x.kind === "notebook" || x.kind === "document") {
             return {
               ...x,
               ...(patch.title !== undefined && { title: patch.title }),

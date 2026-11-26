@@ -512,6 +512,40 @@ html *::-webkit-scrollbar {
   contain-intrinsic-size: auto 80px;
 }
 
+/* Word document editor: the parts of ProseMirror's base stylesheet it needs
+ * (whitespace, selection hiding, its zero-size helper nodes). */
+.terax-doc-editor {
+  position: relative;
+  white-space: break-spaces;
+  overflow-wrap: anywhere;
+  font-variant-ligatures: none;
+}
+.terax-doc-editor.ProseMirror-hideselection *::selection {
+  background: transparent;
+}
+.terax-doc-editor.ProseMirror-hideselection {
+  caret-color: transparent;
+}
+.terax-doc-editor .ProseMirror-separator {
+  display: inline !important;
+  border: none !important;
+  margin: 0 !important;
+}
+/* Content kept as it is (fields, tracked changes, ...): selectable as a
+ * whole, outlined on hover so it does not read as plain text. */
+.terax-doc-editor .terax-doc-locked {
+  border-radius: 2px;
+  cursor: default;
+}
+.terax-doc-editor .terax-doc-locked:hover {
+  outline: 1px dashed rgb(0 0 0 / 0.25);
+  outline-offset: 2px;
+}
+.terax-doc-editor .ProseMirror-selectednode {
+  outline: 2px solid rgb(59 130 246 / 0.55);
+  outline-offset: 2px;
+}
+
 /* Sanitized HTML outputs (pandas tables and the like). */
 .terax-nb-html table {
   border-collapse: collapse;

@@ -1,5 +1,6 @@
 import type { ComponentProps } from "react";
 import { cn } from "@/lib/utils";
+import { DocumentStack } from "@/modules/document";
 import { AiDiffStack, EditorStack, GitDiffStack } from "@/modules/editor";
 import { GitHistoryStack } from "@/modules/git-history";
 import { MarkdownStack } from "@/modules/markdown";
@@ -74,6 +75,7 @@ export function WorkspaceSurface({
   const isPreviewTab = kind === "preview";
   const isMarkdownTab = kind === "markdown";
   const isNotebookTab = kind === "notebook";
+  const isDocumentTab = kind === "document";
   const isAiDiffTab = kind === "ai-diff";
   const isGitDiffTab = kind === "git-diff" || kind === "git-commit-file";
   const isGitHistoryTab = kind === "git-history";
@@ -140,6 +142,17 @@ export function WorkspaceSurface({
           tabs={tabs}
           activeId={activeId}
           onSetDocumentView={onSetDocumentView}
+          registerHandle={registerNotebookHandle}
+          onDirtyChange={onEditorDirtyChange}
+        />
+      </div>
+      <div
+        className={cn(LAYER, !isDocumentTab && "invisible pointer-events-none")}
+        aria-hidden={!isDocumentTab}
+      >
+        <DocumentStack
+          tabs={tabs}
+          activeId={activeId}
           registerHandle={registerNotebookHandle}
           onDirtyChange={onEditorDirtyChange}
         />

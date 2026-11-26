@@ -220,6 +220,7 @@ pub fn run() {
         .on_page_load(|webview, payload| {
             if matches!(payload.event(), tauri::webview::PageLoadEvent::Started) {
                 if let Some(grants) = webview.try_state::<fs::assets::AssetGrants>() { grants.revoke_owner(webview.label()); }
+                if let Some(staging) = webview.try_state::<modules::docx::Staging>() { staging.release_owner(webview.label()); }
                 if let Some(state) = webview.try_state::<net::AiStreamState>() {
                     state.cancel_window(webview.window().label());
                 }
@@ -266,6 +267,7 @@ pub fn run() {
         .manage(secrets::SecretsState::default())
         .manage(fs::watch::FsWatchState::default())
         .manage(fs::assets::AssetGrants::default())
+        .manage(modules::docx::Staging::default())
         .manage(git::watch::GitWatchState::default())
         .manage(history::HistoryState::default())
         .manage(lsp::LspState::default())
@@ -326,6 +328,11 @@ pub fn run() {
             lsp::lsp_spawn,
             lsp::lsp_send,
             lsp::lsp_kill,
+            modules::docx::docx_open,
+            modules::docx::docx_save,
+            modules::docx::docx_stage_image,
+            modules::docx::docx_stage_image_path,
+            modules::docx::docx_release_images,
             modules::kernel::kernel_list_specs,
             modules::kernel::kernel_start,
             modules::kernel::kernel_send,
@@ -442,6 +449,7 @@ pub fn run() {
                     ..
                 } => {
                     if let Some(grants) = app.try_state::<fs::assets::AssetGrants>() { grants.revoke_owner(&label); }
+                    if let Some(staging) = app.try_state::<modules::docx::Staging>() { staging.release_owner(&label); }
                     if let Some(state) = app.try_state::<net::AiStreamState>() {
                         state.cancel_window(&label);
                     }

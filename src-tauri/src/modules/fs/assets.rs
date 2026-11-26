@@ -7,6 +7,7 @@ use std::sync::Mutex;
 use tauri::http::{Request, Response};
 use tauri::{Manager, Runtime, UriSchemeContext, UriSchemeResponder};
 
+use crate::modules::docx::is_document_path;
 use crate::modules::workspace::{resolve_path, WorkspaceEnv};
 
 #[derive(Clone)]
@@ -50,7 +51,7 @@ impl AssetGrants {
         if directory {
             super::read_policy::readable(&root)?;
         }
-        if !directory && media_type(&root).is_none() {
+        if !directory && media_type(&root).is_none() && !is_document_path(&root) {
             return Err("only media files can be granted".into());
         }
         let mut state = self.0.lock().unwrap();
@@ -120,9 +121,23 @@ pub fn serve<R: Runtime>(
     let app = context.app_handle().clone();
     let owner = context.webview_label().to_owned();
     tauri::async_runtime::spawn_blocking(move || {
-        let response = respond(&app.state::<AssetGrants>(), &owner, &request)
-            .unwrap_or_else(|_| response(403, "text/plain", Vec::new()));
-        responder.respond(response);
+        // A picture inserted in the document editor and not saved yet.
+        let staged = request
+            .uri()
+            .query()
+            .and_then(|q| q.split('&').find_map(|pair| pair.strip_prefix("staged=")))
+            .map(str::to_owned);
+        let result = match staged {
+            Some(id) => crate::modules::docx::staged_image(
+                &app.state::<crate::modules::docx::Staging>(),
+                &owner,
+                &id,
+            )
+            .map(|(body, mime)| response(200, mime, body))
+            .ok_or_else(|| "unknown staged picture".to_string()),
+            None => respond(&app.state::<AssetGrants>(), &owner, &request),
+        };
+        responder.respond(result.unwrap_or_else(|_| response(403, "text/plain", Vec::new())));
     });
 }
 
@@ -149,11 +164,16 @@ fn respond(
     if request.method() != "GET" && request.method() != "HEAD" {
         return Err("unsupported method".into());
     }
-    let token = request
-        .uri()
-        .query()
-        .and_then(|query| query.strip_prefix("token="))
-        .ok_or("missing grant")?;
+    let mut token = None;
+    let mut part = None;
+    for pair in request.uri().query().unwrap_or("").split('&') {
+        match pair.split_once('=') {
+            Some(("token", value)) => token = Some(value),
+            Some(("part", value)) => part = Some(value),
+            _ => {}
+        }
+    }
+    let token = token.ok_or("missing grant")?;
     let grant = grants
         .0
         .lock()
@@ -194,6 +214,28 @@ fn respond(
     }
     if !within(&actual, &grant) {
         return Err("opened asset escaped its grant".into());
+    }
+    // An image inside a granted Word document: one part, read on demand.
+    if !grant.directory && is_document_path(&actual) {
+        let part = percent_encoding::percent_decode_str(part.ok_or("missing document part")?)
+            .decode_utf8()
+            .map_err(|e| e.to_string())?;
+        drop(file);
+        let (body, mime) = crate::modules::docx::read_media(&actual, &part)?;
+        let length = body.len();
+        let mut result = response(
+            200,
+            mime,
+            if request.method() == "HEAD" {
+                Vec::new()
+            } else {
+                body
+            },
+        );
+        result
+            .headers_mut()
+            .insert("Content-Length", length.to_string().parse().unwrap());
+        return Ok(result);
     }
     let mime = media_type(&actual).ok_or("script-capable documents are not media")?;
     let meta = file.metadata().map_err(|e| e.to_string())?;
@@ -429,6 +471,47 @@ mod tests {
             .contains("sandbox"));
         grants.revoke_owner("main");
         assert!(respond(&grants, "main", &request(&image, &token)).is_err());
+    }
+
+    #[test]
+    fn document_grants_serve_image_parts_only() {
+        let dir = tempfile::tempdir().unwrap();
+        let doc = dir.path().join("report.docx");
+        std::fs::write(&doc, crate::modules::docx::tests::sample()).unwrap();
+        let grants = AssetGrants::default();
+        let token = grants
+            .grant(
+                "main".into(),
+                &super::super::to_canon(&doc),
+                WorkspaceEnv::Local,
+                0,
+            )
+            .unwrap();
+        let with_part = |part: &str| {
+            let base = request(&doc, &token);
+            let uri = format!("{}&part={part}", base.uri());
+            Request::builder().uri(uri).body(Vec::new()).unwrap()
+        };
+        let result = respond(&grants, "main", &with_part("word%2Fmedia%2Fimage1.png")).unwrap();
+        assert_eq!(result.body(), b"\x89PNG fake");
+        assert_eq!(result.headers()["Content-Type"], "image/png");
+        // The package itself and its XML parts are never served.
+        assert!(respond(&grants, "main", &request(&doc, &token)).is_err());
+        assert!(respond(&grants, "main", &with_part("word%2Fdocument.xml")).is_err());
+        assert!(respond(&grants, "other", &with_part("word%2Fmedia%2Fimage1.png")).is_err());
+        // A directory grant does not reach into documents below it.
+        let dir_token = grants
+            .grant(
+                "main".into(),
+                &super::super::to_canon(dir.path()),
+                WorkspaceEnv::Local,
+                0,
+            )
+            .unwrap();
+        let base = request(&doc, &dir_token);
+        let uri = format!("{}&part=word%2Fmedia%2Fimage1.png", base.uri());
+        let inside = Request::builder().uri(uri).body(Vec::new()).unwrap();
+        assert!(respond(&grants, "main", &inside).is_err());
     }
 
     #[test]

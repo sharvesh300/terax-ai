@@ -15,7 +15,23 @@
     "path": [
       "dist/assets/*.js"
     ],
-    "limit": "1615 KB",
+    "limit": "1685 KB",
+    "gzip": true
+  },
+  {
+    "name": "Word document view (lazy, first live document tab)",
+    "path": [
+      "dist/assets/DocumentStack-*.js"
+    ],
+    "limit": "8 KB",
+    "gzip": true
+  },
+  {
+    "name": "Word document editor (lazy, on Edit; ProseMirror)",
+    "path": [
+      "dist/assets/DocumentEditor-*.js"
+    ],
+    "limit": "75 KB",
     "gzip": true
   },
   {

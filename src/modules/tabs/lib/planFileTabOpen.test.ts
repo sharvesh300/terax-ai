@@ -187,6 +187,8 @@ describe("notebook tabs", () => {
   it("picks the rendered view by extension", () => {
     expect(renderedKindFor("/r/README.md")).toBe("markdown");
     expect(renderedKindFor("/r/eda.ipynb")).toBe("notebook");
+    expect(renderedKindFor("/r/Plan.docx")).toBe("document");
+    expect(renderedKindFor("/r/old.doc")).toBeNull();
     expect(renderedKindFor("/r/main.py")).toBeNull();
   });
 
@@ -276,6 +278,24 @@ describe("planDocumentView", () => {
     ).toMatchObject({
       kind: "notebook",
       dirty: false,
+    });
+  });
+
+  it("keeps a Word document in the document view, which has no raw form", () => {
+    const doc: Tab = {
+      id: 8,
+      kind: "document",
+      spaceId: "one",
+      title: "Plan.docx",
+      path: "/r/Plan.docx",
+      dirty: false,
+    };
+    expect(planDocumentView(doc, "raw")).toBe(doc);
+    const stray = editor(9, "/r/Plan.docx", "one", false);
+    expect(planDocumentView(stray, "rendered")).toMatchObject({
+      id: 9,
+      kind: "document",
+      path: "/r/Plan.docx",
     });
   });
 

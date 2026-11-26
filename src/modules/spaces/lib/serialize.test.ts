@@ -149,6 +149,7 @@ describe("hydrateTabs", () => {
       { kind: "preview", url: "http://localhost:5173/x" },
       { kind: "markdown", path: "/a/README.md" },
       { kind: "notebook", path: "/a/eda.ipynb" },
+      { kind: "document", path: "/a/Plan.docx" },
     ];
     const out = hydrateTabs(serialized, "s1", counter());
     expect(out.every((t) => t.cold === true)).toBe(true);
@@ -157,8 +158,10 @@ describe("hydrateTabs", () => {
       "localhost:5173",
       "README.md",
       "eda.ipynb",
+      "Plan.docx",
     ]);
     expect(out[3]).toMatchObject({ kind: "notebook", path: "/a/eda.ipynb" });
+    expect(out[4]).toMatchObject({ kind: "document", path: "/a/Plan.docx" });
     expect(serializeTabs(out)).toEqual(serialized);
   });
 });

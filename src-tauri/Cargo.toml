@@ -81,6 +81,12 @@ which = "8.0.4"
 # (HMAC via ring, shared with rustls).
 jupyter-zmq-client = "3.0.1"
 jupyter-protocol = "2.0.4"
+# Word documents: the package is read in place (no extraction) with the pure
+# Rust inflater, and parts are streamed through the quick-xml that plist
+# already links, so the viewer adds no XML parser of its own.
+zip = { version = "9.4", default-features = false, features = ["deflate-flate2"] }
+flate2 = { version = "1.1", default-features = false, features = ["rust_backend"] }
+quick-xml = "0.38"
 
 [dev-dependencies]
 terax-cli = { path = "crates/terax-cli" }

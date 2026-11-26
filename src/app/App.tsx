@@ -43,6 +43,7 @@ import {
   useApplyEditorFontSize,
   useEditorFileSync,
 } from "@/modules/editor";
+import { withDocumentDrops } from "@/modules/document/lib/dropTarget";
 import { FileExplorer, type FileExplorerHandle } from "@/modules/explorer";
 import type { GitHistorySearchHandle } from "@/modules/git-history";
 import {
@@ -229,6 +230,11 @@ export default function App() {
   const { zoomIn, zoomOut, zoomReset } = useZoom();
   useApplyEditorFontSize();
   const terminalPathDropTarget = useTerminalFileDrop();
+  // Explorer drags land in a document editor under the pointer first.
+  const explorerPathDropTarget = useMemo(
+    () => withDocumentDrops(terminalPathDropTarget),
+    [terminalPathDropTarget],
+  );
   const explorerRef = useRef<FileExplorerHandle>(null);
 
   // Drives session disposal off the pane tree, not React lifecycles —
@@ -1043,8 +1049,12 @@ export default function App() {
           : null;
       if (shouldDisablePaneSwapShortcut(id, terminalPaneCount)) return true;
       if (id === "editor.undo" || id === "editor.redo" || id === "editor.save") {
-        // Notebooks have their own save and undo history.
-        return activeTab?.kind !== "editor" && activeTab?.kind !== "notebook";
+        // Notebooks and Word documents have their own save and undo history.
+        return (
+          activeTab?.kind !== "editor" &&
+          activeTab?.kind !== "notebook" &&
+          activeTab?.kind !== "document"
+        );
       }
       if (id === "editor.aiComplete" || id === "editor.codeComplete") {
         return activeTab?.kind !== "editor";
@@ -1116,6 +1126,8 @@ export default function App() {
     [activeId],
   );
 
+  // Notebook and document panes expose the same save / undo / redo handle,
+  // so both register here, keyed by tab id.
   const registerNotebookHandle = useCallback(
     (id: number, h: NotebookPaneHandle | null) => {
       if (h) notebookRefs.current.set(id, h);
@@ -1553,7 +1565,7 @@ export default function App() {
                           }
                           onOpenGitHistory={handleOpenGitHistoryForPath}
                           onAttachToAgent={handleAttachFileToAgent}
-                          pathDropTarget={terminalPathDropTarget}
+                          pathDropTarget={explorerPathDropTarget}
                           visible={!sidebarCollapsed}
                         />
                       ) : (
