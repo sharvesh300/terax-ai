@@ -1,3 +1,13 @@
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import {
   ContextMenu,
@@ -27,7 +37,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { IS_MAC } from "@/lib/platform";
+import { IS_MAC, IS_WINDOWS } from "@/lib/platform";
 import { cn } from "@/lib/utils";
 import { ExplorerSearch, type ExplorerSearchHandle } from "./ExplorerSearch";
 import {
@@ -61,6 +71,9 @@ import { useGlobalShortcuts } from "@/modules/shortcuts";
 import { usePreferencesStore } from "@/modules/settings/preferences";
 import type { GitStatusSnapshot } from "@/modules/git";
 import type { TerminalPathDropTarget } from "@/modules/terminal";
+
+const DELETE_SHORTCUT_LABEL = IS_MAC ? "⌘⌫" : "Del";
+const TRASH_NAME = IS_WINDOWS ? "Recycle Bin" : "Trash";
 
 export type FileExplorerHandle = {
   focus: () => void;
@@ -245,6 +258,9 @@ export const FileExplorer = memo(
     );
     const [anchorPath, setAnchorPath] = useState<string | null>(null);
     const workspace = useWorkspaceEnvStore((s) => s.env);
+    // Local deletes go to the Trash; WSL paths can't, so those stay permanent.
+    const usesTrash = workspace.kind === "local";
+    const deleteLabel = usesTrash ? `Move to ${TRASH_NAME}` : "Delete";
     const pasteBusyRef = useRef(false);
     const pasteScopeRef = useRef({ rootPath, workspace });
     const [pastedSelection, setPastedSelection] = useState<{
@@ -325,6 +341,8 @@ export const FileExplorer = memo(
       isDir: boolean;
     } | null>(null);
     const [deleteConfirm, setDeleteConfirm] = useState(false);
+    // Paths awaiting confirmation from the ⌘⌫ / Delete keyboard shortcut.
+    const [pendingDelete, setPendingDelete] = useState<string[] | null>(null);
     const [menuIsBatch, setMenuIsBatch] = useState(false);
     // Bumped on every right-click so the menu content remounts and the popper
     // re-anchors to the new cursor (floating-ui won't reposition on an anchor
@@ -559,6 +577,8 @@ export const FileExplorer = memo(
     const handleKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
       if (tree.renaming || tree.pendingCreate || isSearchOpen) return;
       const target = e.target as HTMLElement;
+      // Keys from portaled UI (the delete dialog) still bubble here via React.
+      if (pendingDelete || !e.currentTarget.contains(target)) return;
       if (
         target.tagName === "INPUT" ||
         target.tagName === "TEXTAREA" ||
@@ -573,6 +593,18 @@ export const FileExplorer = memo(
       }
 
       if (entryPaths.length === 0) return;
+
+      // ⌘⌫ on macOS, Delete elsewhere: delete every selected entry.
+      const isDeleteShortcut = IS_MAC
+        ? e.key === "Backspace" && e.metaKey && !e.ctrlKey && !e.altKey
+        : e.key === "Delete" && !e.metaKey && !e.ctrlKey && !e.altKey;
+      if (isDeleteShortcut) {
+        const sel = entryPaths.filter((p) => selectedPaths.has(p));
+        if (sel.length === 0) return;
+        e.preventDefault();
+        setPendingDelete(sel);
+        return;
+      }
 
       if (e.key === "Escape" && selectedPaths.size > 1) {
         e.preventDefault();
@@ -922,7 +954,12 @@ export const FileExplorer = memo(
                 >
                   {deleteConfirm
                     ? "Click again to confirm"
-                    : `Delete ${selectedPaths.size} items`}
+                    : usesTrash
+                      ? `Move ${selectedPaths.size} items to ${TRASH_NAME}`
+                      : `Delete ${selectedPaths.size} items`}
+                  <ContextMenuShortcut>
+                    {DELETE_SHORTCUT_LABEL}
+                  </ContextMenuShortcut>
                 </ContextMenuItem>
               ) : menuTarget ? (
                 <>
@@ -1043,7 +1080,10 @@ export const FileExplorer = memo(
                       }
                     }}
                   >
-                    {deleteConfirm ? "Click again to confirm" : "Delete"}
+                    {deleteConfirm ? "Click again to confirm" : deleteLabel}
+                    <ContextMenuShortcut>
+                      {DELETE_SHORTCUT_LABEL}
+                    </ContextMenuShortcut>
                   </ContextMenuItem>
                 </>
               ) : (
@@ -1125,6 +1165,47 @@ export const FileExplorer = memo(
             {dnd.dragLabel}
           </div>
         ) : null}
+
+        <AlertDialog
+          open={pendingDelete !== null}
+          onOpenChange={(open) => {
+            if (!open) setPendingDelete(null);
+          }}
+        >
+          <AlertDialogContent>
+            <AlertDialogHeader>
+              <AlertDialogTitle>
+                {(() => {
+                  const what =
+                    pendingDelete?.length === 1
+                      ? `“${basename(pendingDelete[0])}”`
+                      : `${pendingDelete?.length ?? 0} items`;
+                  return usesTrash
+                    ? `Move ${what} to the ${TRASH_NAME}?`
+                    : `Delete ${what}?`;
+                })()}
+              </AlertDialogTitle>
+              <AlertDialogDescription>
+                {usesTrash
+                  ? `You can restore ${pendingDelete?.length === 1 ? "it" : "them"} from the ${TRASH_NAME}.`
+                  : `WSL files can't go to the ${TRASH_NAME}. This permanently deletes ${pendingDelete?.length === 1 ? "it" : "them"} and cannot be undone.`}
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogCancel>Cancel</AlertDialogCancel>
+              <AlertDialogAction
+                variant="destructive"
+                onClick={() => {
+                  const paths = pendingDelete;
+                  setPendingDelete(null);
+                  if (paths && paths.length > 0) void tree.deletePaths(paths);
+                }}
+              >
+                {deleteLabel}
+              </AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
       </div>
     );
   }),

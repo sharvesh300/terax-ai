@@ -222,6 +222,31 @@ fn replace_file(from: &Path, to: &Path) -> io::Result<()> {
     std::fs::rename(from, to)
 }
 
+/// Moves `path` to the OS Trash / Recycle Bin. WSL paths are UNC shares the
+/// Windows Recycle Bin can't hold, so those are still removed permanently.
+fn discard_path(path: &Path, workspace: &WorkspaceEnv) -> io::Result<()> {
+    match workspace {
+        WorkspaceEnv::Local => move_to_trash(path),
+        WorkspaceEnv::Wsl { .. } => remove_path(path),
+    }
+}
+
+fn move_to_trash(path: &Path) -> io::Result<()> {
+    // Fail on a missing path the same way `remove_path` does.
+    std::fs::symlink_metadata(path)?;
+    #[allow(unused_mut)]
+    let mut ctx = trash::TrashContext::default();
+    // NSFileManager trashes in-process; the default Finder method goes through
+    // AppleScript and asks the user for permission to automate Finder.
+    #[cfg(target_os = "macos")]
+    {
+        use trash::macos::{DeleteMethod, TrashContextExtMacos};
+        ctx.set_delete_method(DeleteMethod::NsFileManager);
+    }
+    ctx.delete(path)
+        .map_err(|e| io::Error::other(e.to_string()))
+}
+
 fn remove_path(path: &Path) -> io::Result<()> {
     let metadata = std::fs::symlink_metadata(path)?;
     if metadata.is_dir() {
@@ -407,8 +432,8 @@ fn fs_move_impl(
     }
 }
 
-/// Deletes a file or directory (recursively for dirs). Callers are
-/// responsible for confirming destructive operations with the user.
+/// Moves a file or directory to the Trash (permanently deletes it in a WSL
+/// workspace). Callers are responsible for confirming with the user.
 #[tauri::command]
 pub async fn fs_delete(
     index: State<'_, FileIndexState>,
@@ -419,15 +444,15 @@ pub async fn fs_delete(
     blocking(move || {
         let workspace = WorkspaceEnv::from_option(workspace);
         let p = resolve_path(&path, &workspace);
-        delete_path(&p)?;
+        delete_path(&p, &workspace)?;
         note_changed(&index, &p);
         Ok(())
     })
     .await
 }
 
-fn delete_path(p: &Path) -> Result<(), String> {
-    remove_path(p).map_err(|e| {
+fn delete_path(p: &Path, workspace: &WorkspaceEnv) -> Result<(), String> {
+    discard_path(p, workspace).map_err(|e| {
         log::warn!("fs_delete({}) failed: {e}", p.display());
         e.to_string()
     })
@@ -451,7 +476,7 @@ pub async fn fs_delete_batch(
                 failed: paths.len(),
             };
         };
-        let result = fs_delete_batch_impl(paths, &root, &workspace);
+        let result = fs_delete_batch_impl(paths, &root, &workspace, discard_path);
         let index = app.state::<FileIndexState>();
         for deleted in &result.deleted {
             note_changed(&index, &resolve_path(deleted, &workspace));
@@ -469,13 +494,14 @@ fn fs_delete_batch_impl(
     paths: Vec<String>,
     root: &Path,
     workspace: &WorkspaceEnv,
+    discard: impl Fn(&Path, &WorkspaceEnv) -> io::Result<()>,
 ) -> FsDeleteBatchResult {
     let mut deleted = Vec::with_capacity(paths.len());
     let mut failed = 0;
     for path in paths {
         let resolved = resolve_path(&path, workspace);
         let result = authorize_mutation_entry(&resolved, root)
-            .and_then(|()| remove_path(&resolved).map_err(|error| error.to_string()));
+            .and_then(|()| discard(&resolved, workspace).map_err(|error| error.to_string()));
         match result {
             Ok(()) => deleted.push(path),
             Err(error) => {
@@ -692,16 +718,17 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let f = dir.path().join("x.txt");
         std::fs::write(&f, b"x").unwrap();
-        delete_path(&f).expect("delete file");
+        remove_path(&f).expect("delete file");
         assert!(!f.exists());
 
         let sub = dir.path().join("sub");
         std::fs::create_dir_all(sub.join("inner")).unwrap();
         std::fs::write(sub.join("inner/y.txt"), b"y").unwrap();
-        delete_path(&sub).expect("delete dir");
+        remove_path(&sub).expect("delete dir");
         assert!(!sub.exists());
 
-        let err = delete_path(&dir.path().join("missing")).unwrap_err();
+        let err = remove_path(&dir.path().join("missing")).unwrap_err();
+        let err = err.to_string();
         assert!(!err.is_empty());
     }
 
@@ -716,7 +743,9 @@ mod tests {
         let root = std::fs::canonicalize(dir.path()).unwrap();
         let paths = vec![s(first.clone()), s(missing), s(second.clone())];
 
-        let result = fs_delete_batch_impl(paths.clone(), &root, &WorkspaceEnv::Local);
+        let result = fs_delete_batch_impl(paths.clone(), &root, &WorkspaceEnv::Local, |p, _| {
+            remove_path(p)
+        });
 
         assert_eq!(result.deleted, vec![paths[0].clone(), paths[2].clone()]);
         assert_eq!(result.failed, 1);
@@ -737,9 +766,32 @@ mod tests {
         let link = dir.path().join("link");
         std::os::unix::fs::symlink(&real, &link).unwrap();
 
-        delete_path(&link).expect("delete symlink");
+        remove_path(&link).expect("delete symlink");
         assert!(!link.exists(), "symlink itself should be gone");
         assert!(real.is_dir(), "target dir must survive");
         assert_eq!(std::fs::read(real.join("keep.txt")).unwrap(), b"keep");
+    }
+
+    // Touches the real Trash, so it only runs on request:
+    // `cargo test -p terax trash_moves_entries -- --ignored`
+    #[cfg(unix)]
+    #[test]
+    #[ignore]
+    fn trash_moves_entries_without_following_symlinks() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("terax-trash-test.txt");
+        std::fs::write(&file, b"x").unwrap();
+        let real = dir.path().join("real");
+        std::fs::create_dir(&real).unwrap();
+        std::fs::write(real.join("keep.txt"), b"keep").unwrap();
+        let link = dir.path().join("terax-trash-test-link");
+        std::os::unix::fs::symlink(&real, &link).unwrap();
+
+        delete_path(&file, &WorkspaceEnv::Local).expect("trash file");
+        assert!(!file.exists());
+        delete_path(&link, &WorkspaceEnv::Local).expect("trash symlink");
+        assert!(std::fs::symlink_metadata(&link).is_err());
+        assert_eq!(std::fs::read(real.join("keep.txt")).unwrap(), b"keep");
+        assert!(delete_path(&dir.path().join("missing"), &WorkspaceEnv::Local).is_err());
     }
 }

@@ -87,6 +87,7 @@ jupyter-protocol = "2.0.4"
 zip = { version = "9.4", default-features = false, features = ["deflate-flate2"] }
 flate2 = { version = "1.1", default-features = false, features = ["rust_backend"] }
 quick-xml = "0.38"
+trash = "5.4.0"
 
 [dev-dependencies]
 terax-cli = { path = "crates/terax-cli" }
