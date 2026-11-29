@@ -121,6 +121,7 @@ export function EditorStack({
                 onDirtyChange={getDirtyCallback(t.id)}
                 onClose={getCloseCallback(t.id)}
                 mediaActive={visible && !windowInactive}
+                visible={visible}
               />
             </div>
           </div>

@@ -6,6 +6,7 @@ import path from "node:path";
 import { defineConfig, type PluginOption, type UserConfig } from "vite";
 import Inspect from "vite-plugin-inspect";
 import { katexWoff2Only } from "./scripts/katex-fonts.mjs";
+import { pdfjsAssets } from "./scripts/pdfjs-assets.mjs";
 
 const host = process.env.TAURI_DEV_HOST;
 const rootDir = import.meta.dirname;
@@ -129,6 +130,8 @@ function lazyChunk(id: string): string | null {
   if (pkg === "@streamdown/math") return null;
   if (pkg === "streamdown" || pkg.startsWith("@streamdown/"))
     return "streamdown";
+  // The PDF engine (~150 kB gzip) loads with the first PDF opened.
+  if (pkg === "pdfjs-dist") return "pdfjs";
 
   return null;
 }
@@ -142,6 +145,7 @@ export default defineConfig(async ({ mode }): Promise<UserConfig> => ({
     react(),
     tailwindcss(),
     katexWoff2Only(),
+    pdfjsAssets(path.join(rootDir, "node_modules/pdfjs-dist")),
     // Module-graph inspector at /__inspect (who-imports-what, per-plugin
     // transforms). Opt-in via `pnpm dev:inspect`, never in a production build.
     ...(mode === "development" && inspectGraph

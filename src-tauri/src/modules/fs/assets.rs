@@ -113,6 +113,136 @@ pub fn asset_revoke(state: tauri::State<AssetGrants>, webview: tauri::Webview, t
     }
 }
 
+/// Largest byte range one `asset_pdf_read` returns. The viewer asks for
+/// 128 KiB chunks and merges neighbours, so this only bounds a request.
+const PDF_READ_MAX: u64 = 4 * 1024 * 1024;
+
+#[derive(serde::Serialize, Debug, PartialEq)]
+pub struct PdfStat {
+    pub size: u64,
+    pub mtime: u64,
+}
+
+/// Opens the PDF a file grant names. A PDF is read through IPC in ranges
+/// (never through the asset protocol, whose responses a page cannot fetch),
+/// so the viewer holds only the parts it has drawn. Directory grants never
+/// reach a PDF this way: the user opened this file.
+fn granted_pdf(
+    grants: &AssetGrants,
+    owner: &str,
+    token: &str,
+) -> Result<(File, PdfStat), String> {
+    let grant = grants
+        .0
+        .lock()
+        .unwrap()
+        .grants
+        .get(token)
+        .filter(|grant| grant.owner == owner && !grant.directory)
+        .cloned()
+        .ok_or("invalid grant")?;
+    if media_type(&grant.root) != Some("application/pdf") {
+        return Err("grant is not a PDF".into());
+    }
+    let mut options = std::fs::OpenOptions::new();
+    options.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.custom_flags(libc::O_NONBLOCK);
+    }
+    let file = options.open(&grant.root).map_err(|e| e.to_string())?;
+    if !within(&opened_path(&file)?, &grant) {
+        return Err("opened asset escaped its grant".into());
+    }
+    let meta = file.metadata().map_err(|e| e.to_string())?;
+    if !meta.is_file() {
+        return Err("asset is not a regular file".into());
+    }
+    let mtime = meta
+        .modified()
+        .ok()
+        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0);
+    Ok((
+        file,
+        PdfStat {
+            size: meta.len(),
+            mtime,
+        },
+    ))
+}
+
+fn read_pdf_range(
+    grants: &AssetGrants,
+    owner: &str,
+    token: &str,
+    expected: &PdfStat,
+    offset: u64,
+    length: u64,
+) -> Result<Vec<u8>, String> {
+    let (mut file, stat) = granted_pdf(grants, owner, token)?;
+    // Bytes from two versions of a file would corrupt the parse silently.
+    if stat != *expected {
+        return Err("changed".into());
+    }
+    if length > PDF_READ_MAX || offset.checked_add(length).is_none_or(|end| end > stat.size) {
+        return Err("invalid PDF range".into());
+    }
+    let mut body = Vec::with_capacity(length as usize);
+    file.seek(SeekFrom::Start(offset))
+        .map_err(|e| e.to_string())?;
+    file.take(length)
+        .read_to_end(&mut body)
+        .map_err(|e| e.to_string())?;
+    if body.len() as u64 != length {
+        return Err("changed".into());
+    }
+    Ok(body)
+}
+
+#[tauri::command]
+pub async fn asset_pdf_stat(
+    app: tauri::AppHandle,
+    webview: tauri::Webview,
+    token: String,
+) -> Result<PdfStat, String> {
+    let owner = webview.label().to_owned();
+    super::blocking(move || {
+        granted_pdf(&app.state::<AssetGrants>(), &owner, &token).map(|(_, stat)| stat)
+    })
+    .await
+}
+
+/// One byte range of a granted PDF as a raw IPC body (no JSON array).
+/// `size` and `mtime` are what `asset_pdf_stat` returned; a file changed
+/// since fails with `changed` so the viewer reopens it.
+#[tauri::command]
+pub async fn asset_pdf_read(
+    app: tauri::AppHandle,
+    webview: tauri::Webview,
+    token: String,
+    offset: u64,
+    length: u64,
+    size: u64,
+    mtime: u64,
+) -> Result<tauri::ipc::Response, String> {
+    let owner = webview.label().to_owned();
+    super::blocking(move || {
+        read_pdf_range(
+            &app.state::<AssetGrants>(),
+            &owner,
+            &token,
+            &PdfStat { size, mtime },
+            offset,
+            length,
+        )
+        .map(tauri::ipc::Response::new)
+    })
+    .await
+}
+
 pub fn serve<R: Runtime>(
     context: UriSchemeContext<'_, R>,
     request: Request<Vec<u8>>,
@@ -471,6 +601,47 @@ mod tests {
             .contains("sandbox"));
         grants.revoke_owner("main");
         assert!(respond(&grants, "main", &request(&image, &token)).is_err());
+    }
+
+    #[test]
+    fn pdf_ranges_need_a_file_grant_and_an_unchanged_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let pdf = dir.path().join("paper.pdf");
+        let image = dir.path().join("figure.png");
+        std::fs::write(&pdf, b"%PDF-1.7 SYNTHETIC").unwrap();
+        std::fs::write(&image, b"SYNTHETIC").unwrap();
+        let grants = AssetGrants::default();
+        let grant = |path: &Path| {
+            grants
+                .grant(
+                    "main".into(),
+                    &super::super::to_canon(path),
+                    WorkspaceEnv::Local,
+                    0,
+                )
+                .unwrap()
+        };
+        let token = grant(&pdf);
+        let (_, stat) = granted_pdf(&grants, "main", &token).unwrap();
+        assert_eq!(stat.size, 18);
+        let read = |token: &str, owner: &str, stat: &PdfStat, offset, length| {
+            read_pdf_range(&grants, owner, token, stat, offset, length)
+        };
+        assert_eq!(read(&token, "main", &stat, 9, 9).unwrap(), b"SYNTHETIC");
+        assert_eq!(read(&token, "main", &stat, 0, 0).unwrap(), b"");
+        // Out of bounds, overflowing or oversized ranges are refused.
+        assert!(read(&token, "main", &stat, 10, 9).is_err());
+        assert!(read(&token, "main", &stat, u64::MAX, 2).is_err());
+        assert!(read(&token, "main", &stat, 0, PDF_READ_MAX + 1).is_err());
+        // Another webview, a directory grant or a non-PDF grant reads nothing.
+        assert!(read(&token, "other", &stat, 0, 4).is_err());
+        assert!(read(&grant(dir.path()), "main", &stat, 0, 4).is_err());
+        assert!(read(&grant(&image), "main", &stat, 0, 4).is_err());
+        // A file rewritten since the viewer opened it reports a change.
+        std::fs::write(&pdf, b"%PDF-1.7 SYNTHETIC, LONGER").unwrap();
+        assert_eq!(read(&token, "main", &stat, 0, 4).unwrap_err(), "changed");
+        grants.revoke_owner("main");
+        assert!(granted_pdf(&grants, "main", &token).is_err());
     }
 
     #[test]

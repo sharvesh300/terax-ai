@@ -15,7 +15,7 @@
     "path": [
       "dist/assets/*.js"
     ],
-    "limit": "1685 KB",
+    "limit": "1845 KB",
     "gzip": true
   },
   {
@@ -32,6 +32,31 @@
       "dist/assets/DocumentEditor-*.js"
     ],
     "limit": "75 KB",
+    "gzip": true
+  },
+  {
+    "name": "PDF view (lazy, first PDF opened)",
+    "path": [
+      "dist/assets/PdfView-*.js"
+    ],
+    "limit": "8 KB",
+    "gzip": true
+  },
+  {
+    "name": "PDF engine (pdf.js legacy build, lazy, first PDF opened)",
+    "path": [
+      "dist/assets/pdfjs-*.js",
+      "dist/assets/pdf-*.js"
+    ],
+    "limit": "150 KB",
+    "gzip": true
+  },
+  {
+    "name": "PDF worker (static /pdfjs/, started with the first PDF)",
+    "path": [
+      "dist/pdfjs/pdf.worker.min.mjs"
+    ],
+    "limit": "410 KB",
     "gzip": true
   },
   {

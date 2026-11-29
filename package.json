@@ -110,6 +110,7 @@
     "hast-util-sanitize": "5.0.2",
     "hast-util-to-jsx-runtime": "2.3.6",
     "katex": "0.16.47",
+    "pdfjs-dist": "6.4.299",
     "prosemirror-commands": "^1.7.2",
     "prosemirror-history": "^1.5.2",
     "prosemirror-keymap": "^1.2.3",

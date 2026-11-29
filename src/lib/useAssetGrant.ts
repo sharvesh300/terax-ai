@@ -42,5 +42,6 @@ export function useAssetGrant(path: string | null) {
         : undefined,
     [grant, key],
   );
-  return { urlFor, error: grant?.key === key ? grant.error : undefined, retry };
+  const current = grant?.key === key ? grant : undefined;
+  return { urlFor, token: current?.token, error: current?.error, retry };
 }

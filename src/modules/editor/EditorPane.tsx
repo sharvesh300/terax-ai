@@ -59,6 +59,7 @@ import { FORCE_READ_LIMIT, useDocument } from "./lib/useDocument";
 import { useEditorThemeExt } from "./lib/useEditorThemeExt";
 import { initVimGlobals, vimHandlersExtension } from "./lib/vim";
 import { mediaPreviewKind } from "./lib/mediaPreview";
+import { PdfView } from "@/modules/pdf/PdfViewLazy";
 import { MediaPreview } from "./MediaPreview";
 
 initVimGlobals();
@@ -95,6 +96,8 @@ type Props = {
   onSaved?: () => void;
   onClose?: () => void;
   mediaActive?: boolean;
+  /** The tab is shown (unlike `mediaActive`, not affected by window focus). */
+  visible?: boolean;
 };
 
 // Above this, syntax highlighting and LSP are disabled: a multi-MB lezer
@@ -118,6 +121,7 @@ export const EditorPane = memo(
       onSaved,
       onClose,
       mediaActive = true,
+      visible = true,
     } = props;
 
     const { doc, onChange, save, reload, adoptDiskText, openAnyway } =
@@ -590,6 +594,10 @@ export const EditorPane = memo(
             {assetGrant.error ? <><p role="alert">Media preview unavailable: {assetGrant.error}</p><button type="button" className="mt-2 underline" onClick={assetGrant.retry}>Retry</button></> : "Loading media preview…"}
           </div>
         );
+        if (isPdf && assetGrant.token)
+          return (
+            <PdfView path={path} token={assetGrant.token} visible={visible} />
+          );
         return (
           <div className="flex h-full min-h-0 flex-col items-center justify-center bg-background p-4 overflow-auto">
             {isImage && (
@@ -608,13 +616,6 @@ export const EditorPane = memo(
             )}
             {(kind === "video" || kind === "audio") && (
               <MediaPreview kind={kind} src={assetUrl} active={mediaActive} />
-            )}
-            {isPdf && (
-              <iframe
-                src={assetUrl}
-                className="w-full h-full border-none"
-                title={path.split("/").pop()}
-              />
             )}
           </div>
         );

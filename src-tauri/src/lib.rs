@@ -312,6 +312,8 @@ pub fn run() {
             fs::ai::ai_glob,
             fs::assets::asset_grant,
             fs::assets::asset_revoke,
+            fs::assets::asset_pdf_stat,
+            fs::assets::asset_pdf_read,
             fs::project_memory::fs_read_project_memory,
             fs::file::fs_write_file,
             fs::file::fs_stat,
