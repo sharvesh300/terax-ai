@@ -11,6 +11,7 @@
   "scripts": {
     "build:cli": "node scripts/build-cli.mjs --release",
     "build:cli:dev": "node scripts/build-cli.mjs",
+    "install:mac": "bash scripts/install-macos.sh",
     "dev": "vite",
     "dev:inspect": "INSPECT=true vite",
     "build": "tsc && vite build",
