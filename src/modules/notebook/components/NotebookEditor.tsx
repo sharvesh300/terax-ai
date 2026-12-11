@@ -3,6 +3,7 @@ import {
   DragDropVerticalIcon,
   PlayIcon,
   StopIcon,
+  ViewIcon,
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import {
@@ -14,6 +15,7 @@ import {
   type Ref,
   Suspense,
   useCallback,
+  useDeferredValue,
   useEffect,
   useImperativeHandle,
   useLayoutEffect,
@@ -30,6 +32,7 @@ import {
   type PendingKey,
 } from "../lib/commands";
 import { edgeScrollSpeed, gapAtY, moveTarget } from "../lib/dragOrder";
+import type { InputRequest } from "../lib/kernelRun";
 import type { SessionEvent } from "../lib/session";
 import {
   type CellType,
@@ -39,11 +42,11 @@ import {
   type NotebookEdit,
   type NotebookHistory,
 } from "../model";
-import type { InputRequest } from "../lib/kernelRun";
 import type { CellEditorHandle } from "./CellEditor";
 import { InputPrompt, KernelPickerPanel } from "./KernelControls";
-import { CellActions, InsertBar, NotebookToolbar } from "./NotebookToolbar";
+import { MarkdownCell } from "./MarkdownCell";
 import { NotebookCellView } from "./NotebookCellView";
+import { CellActions, InsertBar, NotebookToolbar } from "./NotebookToolbar";
 import { SourceBlock } from "./SourceBlock";
 
 const loadCellEditor = () => import("./CellEditor");
@@ -680,23 +683,57 @@ const EditableCell = memo(function EditableCell({
   const running = runStatus === "queued" || runStatus === "running";
   const fileName = cellFileName(cell.cellType, language);
   const editSource = useCallback(() => onEdit(key), [onEdit, key]);
+  const isMarkdown = cell.cellType === "markdown";
+  const [preview, setPreview] = useState(false);
+  // The preview may lag a keystroke behind; typing stays responsive.
+  const previewSource = useDeferredValue(cell.source);
   const editor = editing ? (
-    <Suspense
-      fallback={<SourceBlock source={cell.source} language={language} />}
-    >
-      <CellEditor
-        ref={editorRef}
-        value={cell.source}
-        fileName={fileName}
-        onChange={(source) => apply({ type: "setSource", key, source }, group)}
-        onExit={onStopEditing}
-        onRun={onRun}
-        onSplit={(offsets) => {
-          apply({ type: "split", key, offsets });
-          onStopEditing();
-        }}
-      />
-    </Suspense>
+    <>
+      <Suspense
+        fallback={<SourceBlock source={cell.source} language={language} />}
+      >
+        <CellEditor
+          ref={editorRef}
+          value={cell.source}
+          fileName={fileName}
+          onChange={(source) =>
+            apply({ type: "setSource", key, source }, group)
+          }
+          onExit={onStopEditing}
+          onRun={onRun}
+          onSplit={(offsets) => {
+            apply({ type: "split", key, offsets });
+            onStopEditing();
+          }}
+          markdown={
+            isMarkdown
+              ? {
+                  trailing: (
+                    <PreviewToggle
+                      on={preview}
+                      onToggle={() => setPreview((p) => !p)}
+                    />
+                  ),
+                }
+              : undefined
+          }
+        />
+      </Suspense>
+      {isMarkdown && preview && (
+        <div className="mt-1.5 rounded-md border border-border/70 border-dashed px-3 py-2">
+          {previewSource.trim() === "" ? (
+            <p className="text-[12px] text-muted-foreground italic">
+              Nothing to preview yet
+            </p>
+          ) : (
+            <MarkdownCell
+              source={previewSource}
+              attachments={cell.attachments}
+            />
+          )}
+        </div>
+      )}
+    </>
   ) : null;
 
   return (
@@ -781,3 +818,29 @@ const EditableCell = memo(function EditableCell({
     </div>
   );
 });
+
+function PreviewToggle({
+  on,
+  onToggle,
+}: {
+  on: boolean;
+  onToggle: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      aria-pressed={on}
+      title={on ? "Hide the live preview" : "Show a live preview"}
+      // Keep the editor's focus and selection.
+      onMouseDown={(e) => {
+        e.preventDefault();
+        e.stopPropagation();
+      }}
+      onClick={onToggle}
+      className="inline-flex h-6 items-center gap-1 rounded px-1.5 text-[11px] text-muted-foreground hover:bg-accent hover:text-foreground aria-pressed:bg-accent aria-pressed:text-foreground"
+    >
+      <HugeiconsIcon icon={ViewIcon} size={13} strokeWidth={1.8} />
+      Preview
+    </button>
+  );
+}

@@ -1,3 +1,5 @@
+import { resolveLanguage } from "@/modules/editor/lib/languageResolver";
+import { useEditorThemeExt } from "@/modules/editor/lib/useEditorThemeExt";
 import {
   autocompletion,
   closeBrackets,
@@ -15,9 +17,16 @@ import {
 import { bracketMatching, indentOnInput } from "@codemirror/language";
 import { Compartment, EditorState } from "@codemirror/state";
 import { drawSelection, EditorView, keymap } from "@codemirror/view";
-import { resolveLanguage } from "@/modules/editor/lib/languageResolver";
-import { useEditorThemeExt } from "@/modules/editor/lib/useEditorThemeExt";
-import { useEffect, useImperativeHandle, useLayoutEffect, useRef } from "react";
+import {
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useImperativeHandle,
+  useLayoutEffect,
+  useRef,
+} from "react";
+import { formatMarkdown, type MarkdownFormat } from "../lib/markdownFormat";
+import { MarkdownToolbar } from "./MarkdownToolbar";
 
 export type CellEditorHandle = {
   undo: () => void;
@@ -38,6 +47,8 @@ type Props = {
   onRun: (after: "advance" | "stay" | "insert") => void;
   /** Ctrl+Shift+Minus: split at the cursor (or the selection's ends). */
   onSplit: (offsets: number[]) => void;
+  /** Shows the markdown formatting toolbar, with these controls at its end. */
+  markdown?: { trailing?: ReactNode };
   ref?: React.Ref<CellEditorHandle>;
 };
 
@@ -71,6 +82,7 @@ export default function CellEditor({
   onExit,
   onRun,
   onSplit,
+  markdown,
   ref,
 }: Props) {
   const hostRef = useRef<HTMLDivElement>(null);
@@ -247,10 +259,34 @@ export default function CellEditor({
     };
   }, [fileName]);
 
+  const format = useCallback((f: MarkdownFormat) => {
+    const view = viewRef.current;
+    if (!view) return;
+    const { main } = view.state.selection;
+    const { change, selection } = formatMarkdown(
+      view.state.doc.toString(),
+      { from: main.from, to: main.to },
+      f,
+    );
+    view.dispatch({
+      changes: change,
+      selection,
+      scrollIntoView: true,
+      userEvent: "input.format",
+    });
+    view.focus();
+  }, []);
+
+  // One structure either way: the view's host must never remount.
   return (
-    <div
-      ref={hostRef}
-      className="rounded-md border border-ring/70 bg-card px-3 py-2 font-mono text-[12.5px] leading-[1.55]"
-    />
+    <div className="rounded-md border border-ring/70 bg-card">
+      {markdown && (
+        <MarkdownToolbar onFormat={format} trailing={markdown.trailing} />
+      )}
+      <div
+        ref={hostRef}
+        className="px-3 py-2 font-mono text-[12.5px] leading-[1.55]"
+      />
+    </div>
   );
 }
